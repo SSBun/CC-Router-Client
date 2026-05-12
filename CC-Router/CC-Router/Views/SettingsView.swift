@@ -39,11 +39,6 @@ struct GeneralSettingsTab: View {
     @State private var shellPath: String = ""
     @State private var toast: ToastItem?
 
-    private struct ToastItem {
-        let message: String
-        let isError: Bool
-    }
-
     var body: some View {
         Form {
             Section("Server") {
@@ -64,18 +59,19 @@ struct GeneralSettingsTab: View {
                         }
                 }
 
+                let serverURL = "http://\(configManager.config.server.host):\(configManager.config.server.port)"
+
                 HStack(spacing: 8) {
                     Image(systemName: "server.rack")
                         .font(.system(size: 12))
                         .foregroundStyle(Color.appSecondaryText)
-                    Text("http://\(configManager.config.server.host):\(String(configManager.config.server.port))")
+                    Text(serverURL)
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(Color.appAccent)
                     Spacer()
                     Button {
-                        let url = "http://\(configManager.config.server.host):\(String(configManager.config.server.port))"
                         NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(url, forType: .string)
+                        NSPasteboard.general.setString(serverURL, forType: .string)
                     } label: {
                         Image(systemName: "doc.on.doc")
                             .font(.system(size: 11))
@@ -97,7 +93,7 @@ struct GeneralSettingsTab: View {
                     if serverManager.isRunning {
                         Button("Restart") {
                             serverManager.restart(config: configManager.config) {
-                                showToast("Server restarted", isError: false)
+                                showToast("Server restarted", storage: $toast)
                             }
                         }
                         .buttonStyle(.bordered)
@@ -187,13 +183,7 @@ struct GeneralSettingsTab: View {
         }
         .formStyle(.grouped)
         .padding()
-        .overlay(alignment: .top) {
-            if let toast {
-                toastView(toast)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
-        }
-        .animation(.easeInOut(duration: 0.25), value: toast != nil)
+        .toastOverlay($toast)
     }
 
     init(configManager: ConfigManager, serverManager: ServerManager) {
@@ -201,34 +191,6 @@ struct GeneralSettingsTab: View {
         self.serverManager = serverManager
         _port = State(initialValue: "\(configManager.config.server.port)")
         _shellPath = State(initialValue: AppPreferences.shared.shellPath)
-    }
-
-    private func showToast(_ message: String, isError: Bool) {
-        toast = ToastItem(message: message, isError: isError)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
-            toast = nil
-        }
-    }
-
-    private func toastView(_ toast: ToastItem) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: toast.isError ? "exclamationmark.triangle" : "checkmark.circle")
-                .font(.system(size: 12))
-            Text(toast.message)
-                .font(.system(size: 12))
-        }
-        .foregroundStyle(toast.isError ? Color.appError : Color.appSuccess)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 6)
-                .fill(Color.appSurface)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(toast.isError ? Color.appError.opacity(0.4) : Color.appSuccess.opacity(0.4))
-                }
-        )
-        .padding(.top, 4)
     }
 }
 
@@ -346,6 +308,8 @@ struct IntegrationSettingsTab: View {
     let configManager: ConfigManager
 
     var body: some View {
+        let exports = configManager.envExports
+
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Shell Configuration")
@@ -356,14 +320,14 @@ struct IntegrationSettingsTab: View {
             }
 
             HStack(alignment: .top, spacing: 8) {
-                Text(configManager.envExports)
+                Text(exports)
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundStyle(Color.appText)
                     .textSelection(.enabled)
                 Spacer()
                 Button {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(configManager.envExports, forType: .string)
+                    NSPasteboard.general.setString(exports, forType: .string)
                 } label: {
                     Image(systemName: "doc.on.doc")
                         .font(.system(size: 11))

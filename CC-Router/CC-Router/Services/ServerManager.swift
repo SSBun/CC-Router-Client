@@ -82,76 +82,43 @@ final class ServerManager {
 
     func start(config: AppConfig) {
         guard !isRunning else { return }
-        guard let path = ccRouterPath else {
-            log.error("Cannot start: cc-router path not resolved")
-            return
-        }
-
-        Task { [weak self] in
-            let result = await CLIProcessor.shared.execute(
-                path,
-                args: ["start", "-d", "-p", "\(config.server.port)"],
-                timeout: 15
-            )
-            switch result {
-            case .success:
-                log.info("cc-router start -d succeeded")
-            case .failure(let error):
-                log.error("cc-router start -d failed: \(error)")
-            }
-            Task { @MainActor in
-                self?.refreshStatus()
-            }
-        }
+        runCommand(args: ["start", "-d", "-p", "\(config.server.port)"], label: "start")
     }
 
     func stop() {
-        log.info("stop() called, ccRouterPath=\(self.ccRouterPath ?? "nil")")
-
-        guard let path = ccRouterPath else {
-            log.error("Cannot stop: cc-router path not resolved")
-            return
-        }
-
-        Task { [weak self] in
-            let result = await CLIProcessor.shared.execute(path, args: ["stop"])
-            switch result {
-            case .success(let output):
-                log.info("cc-router stop succeeded: \(output.stdout)")
-            case .failure(let error):
-                log.error("cc-router stop failed: \(error)")
-            }
-            Task { @MainActor in
-                self?.refreshStatus()
-            }
-        }
+        runCommand(args: ["stop"], label: "stop")
     }
 
     func restart(config: AppConfig, onComplete: (() -> Void)? = nil) {
-        log.info("restart() called")
+        runCommand(
+            args: ["restart", "-p", "\(config.server.port)"],
+            label: "restart",
+            onComplete: onComplete
+        )
+    }
 
+    private func runCommand(
+        args: [String],
+        label: String,
+        timeout: TimeInterval = 15,
+        onComplete: (() -> Void)? = nil
+    ) {
         guard let path = ccRouterPath else {
-            log.error("Cannot restart: cc-router path not resolved")
+            log.error("Cannot \(label): cc-router path not resolved")
             return
         }
 
         Task { [weak self] in
-            _ = await CLIProcessor.shared.execute(path, args: ["stop"])
-            log.info("cc-router stop done, starting fresh")
-            let result = await CLIProcessor.shared.execute(
-                path,
-                args: ["start", "-d", "-p", "\(config.server.port)"],
-                timeout: 15
-            )
+            let result = await CLIProcessor.shared.execute(path, args: args, timeout: timeout)
             switch result {
             case .success:
-                log.info("cc-router restart succeeded")
+                log.info("cc-router \(label) succeeded")
             case .failure(let error):
-                log.error("cc-router restart start failed: \(error)")
+                log.error("cc-router \(label) failed: \(error)")
             }
-            Task { @MainActor in
+            await MainActor.run { [weak self] in
                 self?.refreshStatus()
-                onComplete?()
+                if case .success = result { onComplete?() }
             }
         }
     }

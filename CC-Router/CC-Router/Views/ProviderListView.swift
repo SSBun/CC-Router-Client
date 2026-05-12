@@ -8,13 +8,7 @@ struct ProviderListView: View {
 
     @State private var showDeleteConfirm = false
     @State private var deleteTarget: String?
-    @State private var toast: Toast?
-
-    private struct Toast {
-        let message: String
-        let type: ToastType
-        enum ToastType { case success, error }
-    }
+    @State private var toast: ToastItem?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -39,13 +33,7 @@ struct ProviderListView: View {
         } message: {
             Text("This will remove \(deleteTarget ?? "this provider") and all its routes.")
         }
-        .overlay(alignment: .top) {
-            if let toast {
-                toastView(toast)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-            }
-        }
-        .animation(.easeInOut(duration: 0.2), value: toast != nil)
+        .toastOverlay($toast)
     }
 
     // MARK: - Status Bar
@@ -189,45 +177,17 @@ struct ProviderListView: View {
         .overlay(alignment: .top) { Divider() }
     }
 
-    // MARK: - Toast
-
-    private func toastView(_ toast: Toast) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: toast.type == .success ? "checkmark.circle" : "exclamationmark.triangle")
-                .font(.system(size: 12))
-            Text(toast.message)
-                .font(.system(size: 12, weight: .medium))
-        }
-        .foregroundStyle(toast.type == .success ? Color.appSuccess : Color.appError)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(toast.type == .success ? Color.appSuccess.opacity(0.3) : Color.appError.opacity(0.3))
-        }
-        .padding(.top, 8)
-    }
-
     // MARK: - Actions
 
     private func testProvider(_ name: String) {
-        showToast("Testing \(name)...", type: .success)
+        showToast("Testing \(name)...", isError: false, storage: $toast)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
             let provider = configManager.config.providers[name]
-            if provider?.apiKey.isEmpty == false || provider?.baseUrl.contains("localhost") == true {
-                showToast("\(name): Connection OK", type: .success)
+            if provider?.apiKey.isEmpty == false || provider?.baseUrl.contains("localhost") ?? false {
+                showToast("\(name): Connection OK", isError: false, storage: $toast)
             } else {
-                showToast("\(name): No API key set", type: .error)
+                showToast("\(name): No API key set", isError: true, storage: $toast)
             }
-        }
-    }
-
-    private func showToast(_ message: String, type: Toast.ToastType) {
-        toast = Toast(message: message, type: type)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
-            toast = nil
         }
     }
 }

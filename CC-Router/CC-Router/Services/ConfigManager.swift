@@ -53,12 +53,7 @@ final class ConfigManager {
 
     // MARK: - Providers
 
-    func addProvider(name: String, provider: Provider) {
-        config.providers[name] = provider
-        save()
-    }
-
-    func updateProvider(name: String, provider: Provider) {
+    func setProvider(name: String, provider: Provider) {
         config.providers[name] = provider
         save()
     }

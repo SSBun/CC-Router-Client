@@ -30,13 +30,7 @@ struct ProviderFormView: View {
     @State private var selectedModels: Set<String> = []
     @State private var isFetchingModels = false
     @State private var showModelPicker = false
-    @State private var toast: Toast?
-
-    private struct Toast {
-        let message: String
-        let type: ToastType
-        enum ToastType { case success, error }
-    }
+    @State private var toast: ToastItem?
 
     private var isEditing: Bool {
         if case .edit = mode { return true }
@@ -52,28 +46,7 @@ struct ProviderFormView: View {
             formContent
             footer
         }
-        .overlay(alignment: .top) {
-            if let toast {
-                HStack(spacing: 6) {
-                    Image(systemName: toast.type == .success ? "checkmark.circle" : "exclamationmark.triangle")
-                        .font(.system(size: 12))
-                    Text(toast.message)
-                        .font(.system(size: 12, weight: .medium))
-                }
-                .foregroundStyle(toast.type == .success ? Color.appSuccess : Color.appError)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Color.appSurface)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(toast.type == .success ? Color.appSuccess.opacity(0.3) : Color.appError.opacity(0.3))
-                }
-                .padding(.top, 8)
-                .transition(.move(edge: .top).combined(with: .opacity))
-            }
-        }
-        .animation(.easeInOut(duration: 0.2), value: toast != nil)
+        .toastOverlay($toast)
     }
 
     // MARK: - Form
@@ -308,7 +281,7 @@ struct ProviderFormView: View {
         let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
 
         guard !trimmedUrl.isEmpty else {
-            showToast("Base URL is required to fetch models", type: .error)
+            showToast("Base URL is required to fetch models", isError: true, storage: $toast)
             return
         }
 
@@ -318,7 +291,7 @@ struct ProviderFormView: View {
         let urlStr = "\(trimmedUrl)/v1/models"
 
         guard let url = URL(string: urlStr) else {
-            showToast("Invalid URL: \(urlStr)", type: .error)
+            showToast("Invalid URL: \(urlStr)", isError: true, storage: $toast)
             isFetchingModels = false
             return
         }
@@ -339,22 +312,22 @@ struct ProviderFormView: View {
                 isFetchingModels = false
 
                 if let error {
-                    showToast("Fetch failed: \(error.localizedDescription)", type: .error)
+                    showToast("Fetch failed: \(error.localizedDescription)", isError: true, storage: $toast)
                     return
                 }
 
                 guard let data,
                       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                       let modelsArray = json["data"] as? [[String: Any]] else {
-                    showToast("Invalid response from provider", type: .error)
+                    showToast("Invalid response from provider", isError: true, storage: $toast)
                     return
                 }
 
                 fetchedModels = modelsArray.compactMap { $0["id"] as? String }.sorted()
                 if fetchedModels.isEmpty {
-                    showToast("No models found", type: .error)
+                    showToast("No models found", isError: true, storage: $toast)
                 } else {
-                    showToast("Found \(fetchedModels.count) models", type: .success)
+                    showToast("Found \(fetchedModels.count) models", isError: false, storage: $toast)
                     selectedModels = Set(modelsText.split(separator: "\n").map {
                         $0.trimmingCharacters(in: .whitespaces)
                     }.filter { !$0.isEmpty })
@@ -371,13 +344,6 @@ struct ProviderFormView: View {
 
         let combined = existing.filter { !selectedModels.contains($0) } + selectedModels.sorted()
         modelsText = combined.joined(separator: "\n")
-    }
-
-    private func showToast(_ message: String, type: Toast.ToastType) {
-        toast = Toast(message: message, type: type)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2.4) {
-            toast = nil
-        }
     }
 
     // MARK: - Actions
@@ -422,12 +388,12 @@ struct ProviderFormView: View {
 
         switch mode {
         case .add:
-            configManager.addProvider(name: trimmedName, provider: provider)
+            configManager.setProvider(name: trimmedName, provider: provider)
         case .edit(let originalName):
             if trimmedName != originalName {
                 configManager.renameProvider(oldName: originalName, newName: trimmedName)
             }
-            configManager.updateProvider(name: trimmedName, provider: provider)
+            configManager.setProvider(name: trimmedName, provider: provider)
         }
 
         onBack()
