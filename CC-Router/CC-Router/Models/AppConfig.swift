@@ -35,12 +35,27 @@ struct ServerConfig: Codable, Equatable {
     }
 }
 
+struct ModelDef: Codable, Equatable {
+    var id: String
+    var contextWindow: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case contextWindow = "context_window"
+    }
+
+    init(id: String, contextWindow: Int? = nil) {
+        self.id = id
+        self.contextWindow = contextWindow
+    }
+}
+
 struct Provider: Codable, Equatable {
     var type: ProviderType
     var apiKey: String
     var baseUrl: String
     var headers: [String: String]?
-    var models: [String]
+    var models: [ModelDef]
 
     enum CodingKeys: String, CodingKey {
         case type
@@ -50,7 +65,7 @@ struct Provider: Codable, Equatable {
         case models
     }
 
-    init(type: ProviderType, apiKey: String, baseUrl: String, headers: [String: String]? = nil, models: [String] = []) {
+    init(type: ProviderType, apiKey: String, baseUrl: String, headers: [String: String]? = nil, models: [ModelDef] = []) {
         self.type = type
         self.apiKey = apiKey
         self.baseUrl = baseUrl
@@ -64,7 +79,38 @@ struct Provider: Codable, Equatable {
         apiKey = try container.decode(String.self, forKey: .apiKey)
         baseUrl = try container.decode(String.self, forKey: .baseUrl)
         headers = try container.decodeIfPresent([String: String].self, forKey: .headers)
-        models = try container.decodeIfPresent([String].self, forKey: .models) ?? []
+
+        var modelsContainer = try container.nestedUnkeyedContainer(forKey: .models)
+        var decoded: [ModelDef] = []
+        if let count = modelsContainer.count {
+            decoded.reserveCapacity(count)
+        }
+        while !modelsContainer.isAtEnd {
+            if let str = try? modelsContainer.decode(String.self) {
+                decoded.append(ModelDef(id: str))
+            } else {
+                let def = try modelsContainer.decode(ModelDef.self)
+                decoded.append(def)
+            }
+        }
+        models = decoded
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(type, forKey: .type)
+        try container.encode(apiKey, forKey: .apiKey)
+        try container.encode(baseUrl, forKey: .baseUrl)
+        try container.encodeIfPresent(headers, forKey: .headers)
+
+        var modelsContainer = container.nestedUnkeyedContainer(forKey: .models)
+        for model in models {
+            if model.contextWindow == nil {
+                try modelsContainer.encode(model.id)
+            } else {
+                try modelsContainer.encode(model)
+            }
+        }
     }
 }
 

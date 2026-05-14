@@ -235,7 +235,7 @@ struct RoutesSettingsTab: View {
     private func tierRow(tier: ModelTier) -> some View {
         let route = configManager.config.routes.first(where: { $0.match == tier.matchPattern })
         let selectedProvider = route?.provider ?? configManager.config.providers.keys.first ?? ""
-        let availableModels = configManager.config.providers[selectedProvider]?.models ?? []
+        let availableModels = configManager.config.providers[selectedProvider]?.models.map(\.id) ?? []
 
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
@@ -255,8 +255,8 @@ struct RoutesSettingsTab: View {
             Picker("", selection: Binding(
                 get: { selectedProvider },
                 set: { newProvider in
-                    let models = configManager.config.providers[newProvider]?.models ?? []
-                    let model = models.first
+                    let modelIds = configManager.config.providers[newProvider]?.models.map(\.id) ?? []
+                    let model = modelIds.first
                     updateOrCreateTierRoute(tier: tier, provider: newProvider, model: model)
                 }
             )) {

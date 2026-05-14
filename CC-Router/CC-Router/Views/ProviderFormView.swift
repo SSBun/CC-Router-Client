@@ -22,12 +22,15 @@ struct ProviderFormView: View {
     @State private var baseUrl = ""
     @State private var apiKey = ""
     @State private var customHeaders = ""
-    @State private var modelsText = ""
+    @State private var modelEntries: [ModelDef] = []
+    @State private var newModelId = ""
+    @State private var newModelContext = ""
+    @State private var editingModelIndex: Int?
     @State private var errorMessage: String?
 
     // Fetch models state
-    @State private var fetchedModels: [String] = []
-    @State private var selectedModels: Set<String> = []
+    @State private var fetchedModels: [ModelDef] = []
+    @State private var selectedModelIds: Set<String> = []
     @State private var isFetchingModels = false
     @State private var showModelPicker = false
     @State private var toast: ToastItem?
@@ -35,10 +38,6 @@ struct ProviderFormView: View {
     private var isEditing: Bool {
         if case .edit = mode { return true }
         return false
-    }
-
-    private var title: String {
-        isEditing ? "Edit Provider" : "Add Provider"
     }
 
     var body: some View {
@@ -126,12 +125,15 @@ struct ProviderFormView: View {
     // MARK: - Models Field
 
     private var modelsField: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("MODELS")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Color.appSecondaryText)
                 Spacer()
+                Text("\(modelEntries.count) model\(modelEntries.count == 1 ? "" : "s")")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Color.appSecondaryText)
                 if !fetchedModels.isEmpty {
                     Button {
                         showModelPicker = true
@@ -162,29 +164,100 @@ struct ProviderFormView: View {
                 .help("Fetch available models from provider API")
             }
 
-            TextEditor(text: $modelsText)
-                .font(.system(size: 12, design: .monospaced))
-                .foregroundStyle(Color.appText)
-                .frame(minHeight: 64)
-                .overlay {
-                    if modelsText.isEmpty {
-                        Text("claude-sonnet-4-20250514\ngpt-4o\n...")
-                            .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(Color.appPlaceholder)
-                            .allowsHitTesting(false)
-                            .padding(.top, 8)
-                            .padding(.leading, 4)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // Add / edit row
+            HStack(spacing: 6) {
+                TextField("model-id", text: $newModelId)
+                    .font(.system(size: 11, design: .monospaced))
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: .infinity)
+
+                TextField("ctx", text: $newModelContext)
+                    .font(.system(size: 11, design: .monospaced))
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 56)
+
+                if editingModelIndex != nil {
+                    Button {
+                        cancelEdit()
+                    } label: {
+                        Image(systemName: "xmark.circle")
+                            .font(.system(size: 13))
                     }
+                    .buttonStyle(.plain)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(Color.appSeparator)
+
+                Button {
+                    addOrUpdateModel()
+                } label: {
+                    Image(systemName: editingModelIndex != nil ? "checkmark.circle.fill" : "plus.circle.fill")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Color.appAccent)
                 }
-            Text("One model ID per line")
-                .font(.system(size: 10))
-                .foregroundStyle(Color.appSecondaryText)
+                .buttonStyle(.plain)
+                .disabled(newModelId.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+
+            // Model list
+            VStack(spacing: 0) {
+                ForEach(Array(modelEntries.enumerated()), id: \.offset) { idx, model in
+                    modelCell(idx: idx, model: model)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .overlay {
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(modelEntries.isEmpty ? Color.clear : Color.appSeparator)
+            }
+        }
+    }
+
+    private func modelCell(idx: Int, model: ModelDef) -> some View {
+        let isEditingThis = editingModelIndex == idx
+
+        return HStack(spacing: 8) {
+            Text(model.id)
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(isEditingThis ? Color.appAccent : Color.appText)
+                .lineLimit(1)
+
+            Spacer()
+
+            if let cw = model.contextWindow {
+                Text(formatContext(cw))
+                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                    .foregroundStyle(Color.appAccent)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Color.appAccent.opacity(0.1))
+                    .clipShape(Capsule())
+            }
+
+            Button {
+                startEdit(idx: idx)
+            } label: {
+                Image(systemName: "pencil")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Color.appSecondaryText)
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                modelEntries.remove(at: idx)
+                if editingModelIndex == idx { cancelEdit() }
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color.appSecondaryText.opacity(0.6))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(isEditingThis ? Color.appAccent.opacity(0.06) : Color.clear)
+        .overlay(alignment: .bottom) {
+            if idx < modelEntries.count - 1 {
+                Divider().padding(.leading, 10)
+            }
         }
     }
 
@@ -197,21 +270,28 @@ struct ProviderFormView: View {
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
-                    ForEach(fetchedModels, id: \.self) { model in
+                    ForEach(fetchedModels, id: \.id) { model in
                         Toggle(isOn: Binding(
-                            get: { selectedModels.contains(model) },
+                            get: { selectedModelIds.contains(model.id) },
                             set: { onSelect in
                                 if onSelect {
-                                    selectedModels.insert(model)
+                                    selectedModelIds.insert(model.id)
                                 } else {
-                                    selectedModels.remove(model)
+                                    selectedModelIds.remove(model.id)
                                 }
                             }
                         )) {
-                            Text(model)
-                                .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(Color.appText)
-                                .lineLimit(1)
+                            HStack(spacing: 4) {
+                                Text(model.id)
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(Color.appText)
+                                    .lineLimit(1)
+                                if let cw = model.contextWindow {
+                                    Text(formatContext(cw))
+                                        .font(.system(size: 9, design: .monospaced))
+                                        .foregroundStyle(Color.appSecondaryText)
+                                }
+                            }
                         }
                         .toggleStyle(.checkbox)
                     }
@@ -221,13 +301,13 @@ struct ProviderFormView: View {
 
             HStack {
                 Button("Select All") {
-                    selectedModels = Set(fetchedModels)
+                    selectedModelIds = Set(fetchedModels.map(\.id))
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
 
                 Button("Deselect All") {
-                    selectedModels.removeAll()
+                    selectedModelIds.removeAll()
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
@@ -243,7 +323,7 @@ struct ProviderFormView: View {
             }
         }
         .padding(12)
-        .frame(width: 300)
+        .frame(width: 340)
     }
 
     private func field(_ label: String, @ViewBuilder content: () -> some View) -> some View {
@@ -253,6 +333,36 @@ struct ProviderFormView: View {
                 .foregroundStyle(Color.appSecondaryText)
             content()
         }
+    }
+
+    // MARK: - Model editing
+
+    private func startEdit(idx: Int) {
+        let model = modelEntries[idx]
+        newModelId = model.id
+        newModelContext = model.contextWindow.map(String.init) ?? ""
+        editingModelIndex = idx
+    }
+
+    private func cancelEdit() {
+        newModelId = ""
+        newModelContext = ""
+        editingModelIndex = nil
+    }
+
+    private func addOrUpdateModel() {
+        let trimmedId = newModelId.trimmingCharacters(in: .whitespaces)
+        guard !trimmedId.isEmpty else { return }
+
+        let cw = Int(newModelContext.trimmingCharacters(in: .whitespaces))
+        let model = ModelDef(id: trimmedId, contextWindow: cw)
+
+        if let idx = editingModelIndex {
+            modelEntries[idx] = model
+        } else {
+            modelEntries.append(model)
+        }
+        cancelEdit()
     }
 
     // MARK: - Footer
@@ -323,14 +433,16 @@ struct ProviderFormView: View {
                     return
                 }
 
-                fetchedModels = modelsArray.compactMap { $0["id"] as? String }.sorted()
+                fetchedModels = modelsArray.compactMap { entry in
+                    guard let id = entry["id"] as? String else { return nil }
+                    let cw = entry["context_window"] as? Int
+                    return ModelDef(id: id, contextWindow: cw)
+                }.sorted { $0.id < $1.id }
                 if fetchedModels.isEmpty {
                     showToast("No models found", isError: true, storage: $toast)
                 } else {
                     showToast("Found \(fetchedModels.count) models", isError: false, storage: $toast)
-                    selectedModels = Set(modelsText.split(separator: "\n").map {
-                        $0.trimmingCharacters(in: .whitespaces)
-                    }.filter { !$0.isEmpty })
+                    selectedModelIds = Set(modelEntries.map(\.id))
                     showModelPicker = true
                 }
             }
@@ -338,12 +450,22 @@ struct ProviderFormView: View {
     }
 
     private func applySelectedModels() {
-        let existing = modelsText.split(separator: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
+        for modelId in selectedModelIds.sorted() {
+            if !modelEntries.contains(where: { $0.id == modelId }) {
+                if let fetched = fetchedModels.first(where: { $0.id == modelId }) {
+                    modelEntries.append(fetched)
+                } else {
+                    modelEntries.append(ModelDef(id: modelId))
+                }
+            }
+        }
+        // Remove unselected models
+        modelEntries = modelEntries.filter { selectedModelIds.contains($0.id) }
+    }
 
-        let combined = existing.filter { !selectedModels.contains($0) } + selectedModels.sorted()
-        modelsText = combined.joined(separator: "\n")
+    private func formatContext(_ n: Int) -> String {
+        if n >= 1_000_000 { return "\(n / 1_000_000)M" }
+        return "\(n / 1000)K"
     }
 
     // MARK: - Actions
@@ -374,16 +496,12 @@ struct ProviderFormView: View {
             if !dict.isEmpty { headers = dict }
         }
 
-        let models = modelsText.split(separator: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-
         let provider = Provider(
             type: type,
             apiKey: apiKey.trimmingCharacters(in: .whitespacesAndNewlines),
             baseUrl: trimmedUrl,
             headers: headers,
-            models: models
+            models: modelEntries
         )
 
         switch mode {
@@ -413,7 +531,7 @@ struct ProviderFormView: View {
             _baseUrl = State(initialValue: provider?.baseUrl ?? "")
             _apiKey = State(initialValue: provider?.apiKey ?? "")
             _customHeaders = State(initialValue: provider?.headers?.map { "\($0.key)=\($0.value)" }.joined(separator: "\n") ?? "")
-            _modelsText = State(initialValue: provider?.models.joined(separator: "\n") ?? "")
+            _modelEntries = State(initialValue: provider?.models ?? [])
         }
     }
 }
@@ -424,7 +542,7 @@ struct ProviderFormView: View {
         configManager: .preview,
         onBack: {}
     )
-    .frame(width: 480, height: 580)
+    .frame(width: 480, height: 620)
 }
 
 #Preview("Edit Provider") {
@@ -433,5 +551,5 @@ struct ProviderFormView: View {
         configManager: .preview,
         onBack: {}
     )
-    .frame(width: 480, height: 580)
+    .frame(width: 480, height: 620)
 }
